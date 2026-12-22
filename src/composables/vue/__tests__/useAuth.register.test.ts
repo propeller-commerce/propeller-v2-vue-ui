@@ -6,7 +6,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { useAuth } from '../useAuth';
+import { ref } from 'vue';
+import { useAuth, type RegisterSubmitHandler } from '../useAuth';
 
 const SESSION = {
   accessToken: 'REG-AT',
@@ -157,5 +158,59 @@ describe('useAuth (vue) — sendWelcomeEmail', () => {
 
     expect(ops()).toContain('login');
     expect(ops().some((o) => WELCOME.test(o))).toBe(false);
+  });
+});
+
+describe('useAuth — onRegisterSubmit', () => {
+  it('hands a contact registration to the app and sends no GraphQL', async () => {
+    const { client, ops } = makeFakeClient();
+    const user = { contactId: 21 };
+    const onRegisterSubmit = vi.fn(async () => user as never);
+    const auth = useAuth({ graphqlClient: client as never, onRegisterSubmit });
+
+    const input = { ...PERSON, password: 'pw', companyName: 'Acme', ...ADDRESS };
+    const res = await auth.registerContact(input, 'EN', true, false);
+
+    expect(onRegisterSubmit).toHaveBeenCalledWith({
+      userType: 'Contact', input, preferredLanguage: 'EN', autoLogin: true, sendWelcomeEmail: false,
+    });
+    expect(res).toEqual({ ok: true, data: { user } });
+    expect(ops()).toEqual([]);
+    expect(auth.loading.value).toBe(false);
+  });
+
+  it('returns no user when the app did not sign the customer in', async () => {
+    const { client, ops } = makeFakeClient();
+    const auth = useAuth({ graphqlClient: client as never, onRegisterSubmit: async () => null });
+
+    const res = await auth.registerCustomer(PERSON, 'NL', false, true);
+
+    expect(res).toEqual({ ok: true, data: {} });
+    expect(ops()).toEqual([]);
+  });
+
+  it('reports the app error', async () => {
+    const { client } = makeFakeClient();
+    const auth = useAuth({
+      graphqlClient: client as never,
+      onRegisterSubmit: async () => { throw new Error('Email already in use'); },
+    });
+
+    expect(await auth.registerContact({ ...PERSON, companyName: 'Acme' })).toEqual({ ok: false, error: 'Email already in use' });
+    expect(auth.error.value).toBe('Email already in use');
+  });
+
+
+  it('reads a ref handler at submit time (a prop bound after mount)', async () => {
+    const { client, ops } = makeFakeClient();
+    const handler = ref<RegisterSubmitHandler | undefined>(undefined);
+    const auth = useAuth({ graphqlClient: client as never, onRegisterSubmit: handler });
+    const onRegisterSubmit = vi.fn(async () => null);
+    handler.value = onRegisterSubmit;
+
+    await auth.registerCustomer(PERSON, 'NL', false, false);
+
+    expect(onRegisterSubmit).toHaveBeenCalledOnce();
+    expect(ops()).toEqual([]);
   });
 });

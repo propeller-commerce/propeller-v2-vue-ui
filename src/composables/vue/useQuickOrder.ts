@@ -16,7 +16,7 @@
  * *search term*, never trusted for the product identity or price.
  */
 
-import { ref, type Ref } from 'vue';
+import { ref, toValue, type MaybeRefOrGetter, type Ref } from 'vue';
 import {
   ProductSearchableField,
   ProductSortField,
@@ -72,12 +72,12 @@ export interface QuickOrderLine {
 
 export interface UseQuickOrderOptions {
   graphqlClient: GraphQLClient;
-  /** The signed-in user (quick order is an authenticated feature). */
-  user?: AnyUser;
-  /** Active company id — scopes cart + pricing for B2B users. */
-  companyId?: number;
-  /** Language for search + cart queries. Defaults to `'NL'`. */
-  language?: string;
+  /** The signed-in user (quick order is an authenticated feature). A ref or getter is read at call time. */
+  user?: MaybeRefOrGetter<AnyUser | null | undefined>;
+  /** Active company id — scopes cart + pricing for B2B users. A ref or getter is read at call time. */
+  companyId?: MaybeRefOrGetter<number | undefined>;
+  /** Language for search + cart queries. Defaults to `'NL'`. A ref or getter is read at call time. */
+  language?: MaybeRefOrGetter<string | undefined>;
   /** Max typeahead results per row. Defaults to 8. */
   searchLimit?: number;
   /** Tax zone for price calculation. Defaults to `'NL'`. */
@@ -150,13 +150,16 @@ function toMatch(item: Product | Cluster, language?: string): QuickOrderMatch {
 export function useQuickOrder(options: UseQuickOrderOptions): UseQuickOrderReturn {
   const {
     graphqlClient,
-    user,
-    companyId,
     configuration = {},
     onCartCreated,
     afterAddToCart,
   } = options;
-  const language = options.language || 'NL';
+  // Read per call, not once at setup: a user that loads after mount must scope the search and the cart.
+  const scope = () => ({
+    user: toValue(options.user) ?? null,
+    companyId: toValue(options.companyId),
+    language: toValue(options.language) || 'NL',
+  });
   const searchLimit = options.searchLimit ?? 8;
   const taxZone = options.taxZone || 'NL';
   const { orderlistIds, applyOrderlists } = options;
@@ -171,6 +174,7 @@ export function useQuickOrder(options: UseQuickOrderOptions): UseQuickOrderRetur
     // fall back to the flat resolver, which would leak the whole catalogue.
     const catId = configuration.baseCategoryId ?? 0;
     if (!catId) return [];
+    const { user, companyId, language } = scope();
     try {
       const service = createServices(graphqlClient).category;
 
@@ -256,11 +260,12 @@ export function useQuickOrder(options: UseQuickOrderOptions): UseQuickOrderRetur
 
     submitting.value = true;
     error.value = null;
+    const { user, companyId, language } = scope();
     try {
       const services = createServices(graphqlClient);
       const cart = await initCart({
         graphqlClient,
-        user: user ?? null,
+        user,
         companyId,
         language,
         imageSearchFilters: configuration.imageSearchFiltersGrid,

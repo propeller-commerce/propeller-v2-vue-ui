@@ -25,11 +25,15 @@ import {
   getDefaultInvoiceAddress,
   getDefaultDeliveryAddress,
   createServices,
+  findPurchaserPac,
+  isCheckoutAllowed,
+  isContact,
   ok,
   err,
   type AnyUser,
   type Result,
 } from '@propeller-commerce/propeller-v2-core-ui';
+import { inclVatCart } from '../shared/utils/inclVatCart';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -101,6 +105,15 @@ export function useCheckout(options: UseCheckoutOptions): UseCheckoutReturn {
 
   const loading = ref(false);
   const error = ref<string | null>(null);
+
+  // The API refuses a write to a cart while another one is running
+  // (CART_CONCURRENT_WRITE_ERROR), so the writes go out one after the other.
+  let lastWrite: Promise<unknown> = Promise.resolve();
+  function inTurn(write: () => Promise<Cart | null>): Promise<Cart | null> {
+    const run = lastWrite.then(write);
+    lastWrite = run.catch(() => undefined);
+    return run;
+  }
 
   function buildAddressInput(type: 'INVOICE' | 'DELIVERY', addr: any): CartUpdateAddressInput {
     // Optional fields are omitted when blank: the API validates them whenever
@@ -199,6 +212,31 @@ export function useCheckout(options: UseCheckoutOptions): UseCheckoutReturn {
       const orderService = createServices(graphqlClient).order;
       const language = languageRef.value || 'NL';
 
+      const orderStatus = opts.orderStatus ?? (opts.isQuoteMode ? 'REQUEST' : 'NEW');
+      // Whether this placement finalizes the order. Default `true`; pass
+      // `finalizeOrder: false` for a PSP order awaiting payment so the
+      // confirmation email/event/PDF and cart deletion fire later (from the
+      // payment webhook) instead of at placement.
+      const finalizeOrder = opts.finalizeOrder ?? true;
+      // Quotes never send the order-confirmation email/PDF; a PSP-pending order
+      // also suppresses them until paid.
+      const sendConfirmation = finalizeOrder && !opts.isQuoteMode;
+
+      // An over-limit purchaser sends the cart for authorization instead; checked on the live total.
+      const u = user.value;
+      const pacCompanyId = options.companyId?.value ?? (isContact(u) ? u.company?.companyId : undefined);
+      if (!opts.isQuoteMode && findPurchaserPac(u as never, pacCompanyId)) {
+        const current = await cartService.getCart({
+          cartId,
+          imageSearchFilters: configuration.imageSearchFiltersGrid,
+          imageVariantFilters: configuration.imageVariantFiltersSmall,
+          language,
+        });
+        if (!isCheckoutAllowed(u as never, pacCompanyId, inclVatCart(current) as never)) {
+          throw new Error('This order is above your authorization limit; send the cart for authorization instead');
+        }
+      }
+
       // Update reference/notes if provided
       if (opts.reference || opts.notes) {
         await cartService.updateCart({
@@ -212,16 +250,6 @@ export function useCheckout(options: UseCheckoutOptions): UseCheckoutReturn {
           language,
         });
       }
-
-      const orderStatus = opts.orderStatus ?? (opts.isQuoteMode ? 'REQUEST' : 'NEW');
-      // Whether this placement finalizes the order. Default `true`; pass
-      // `finalizeOrder: false` for a PSP order awaiting payment so the
-      // confirmation email/event/PDF and cart deletion fire later (from the
-      // payment webhook) instead of at placement.
-      const finalizeOrder = opts.finalizeOrder ?? true;
-      // Quotes never send the order-confirmation email/PDF; a PSP-pending order
-      // also suppresses them until paid.
-      const sendConfirmation = finalizeOrder && !opts.isQuoteMode;
 
       const response = await cartService.processCart({
         id: cartId,
@@ -259,8 +287,8 @@ export function useCheckout(options: UseCheckoutOptions): UseCheckoutReturn {
   return {
     loading,
     error,
-    updateCartAddress,
-    updateCartSettings,
+    updateCartAddress: (...args) => inTurn(() => updateCartAddress(...args)),
+    updateCartSettings: (...args) => inTurn(() => updateCartSettings(...args)),
     placeOrder,
     getUserDefaultAddress,
     buildAddressInput,

@@ -11,7 +11,7 @@
  */
 
 import { ref, markRaw, watch, type Ref } from 'vue';
-import { OrderItemClass, OrderSearchFields, OrderType, YesNo } from '@propeller-commerce/propeller-sdk-v2';
+import { OrderItemClass, OrderSearchFields, OrderType, SortOrder, YesNo } from '@propeller-commerce/propeller-sdk-v2';
 import type {
   GraphQLClient,
   Order,
@@ -84,8 +84,12 @@ export interface UseOrdersReturn {
   itemsPerPage: Ref<number>;
 
   // Actions
-  fetchOrders: (page?: number) => Promise<void>;
+  /** Fetches a page with `form` or else the current search form; that form becomes the applied one. */
+  fetchOrders: (page?: number, form?: OrderSearchForm) => Promise<void>;
   fetchOrder: (orderId: number) => Promise<Order | null>;
+  /** Sets and applies `form`, showing page 1 of its results. */
+  applySearch: (form: OrderSearchForm) => void;
+  /** Navigates to a page, keeping the applied search form. */
   goToPage: (page: number) => void;
   resetSearch: () => void;
   downloadPdf: (order: Order) => Promise<{ success: boolean; error?: string }>;
@@ -126,12 +130,18 @@ export function useOrders(options: UseOrdersOptions): UseOrdersReturn {
   ];
 
   const pagination = usePagination(options.itemsPerPage ?? 10);
+  // Only the latest fetch may write: a slower, older response must not overwrite a newer one.
+  let latestFetch = 0;
+  // Paging and refetches use the last searched form, not unsearched edits.
+  let appliedForm: OrderSearchForm = options.initialSearchForm ?? {};
 
   // ── Fetch orders ──────────────────────────────────────────────────────────
 
-  async function fetchOrders(page = 1): Promise<void> {
+  async function fetchOrders(page = 1, form: OrderSearchForm = searchForm.value): Promise<void> {
     const u = user.value;
     if (!u) return;
+    appliedForm = form;
+    const seq = ++latestFetch;
 
     loading.value = true;
     error.value = null;
@@ -148,38 +158,51 @@ export function useOrders(options: UseOrdersOptions): UseOrdersReturn {
         ...(companyId && { companyIds: [companyId] }),
         page,
         offset: pagination.itemsPerPage.value,
-        term: searchForm.value.term || '',
+        term: form.term || '',
         termFields,
-        ...(searchForm.value.createdAt && { createdAt: searchForm.value.createdAt }),
-        ...(searchForm.value.lastModifiedAt && { lastModifiedAt: searchForm.value.lastModifiedAt }),
-        ...(searchForm.value.price && { price: searchForm.value.price }),
-        ...(searchForm.value.sortInput && { sortInputs: [searchForm.value.sortInput as OrderSortInput] }),
-        ...(searchForm.value.type && { type: [searchForm.value.type] }),
+        ...(form.createdAt && { createdAt: form.createdAt }),
+        ...(form.lastModifiedAt && { lastModifiedAt: form.lastModifiedAt }),
+        ...(form.price && { price: form.price }),
+        // The API needs both: no field means no sort, no direction means newest/highest first.
+        ...(form.sortInput?.field && {
+          sortInputs: [{ field: form.sortInput.field, order: form.sortInput.order || SortOrder.DESC } as OrderSortInput],
+        }),
+        ...(form.type && { type: [form.type] }),
         ...(options.channelIds?.length && { channelIds: options.channelIds }),
       };
 
       const response = await service.getOrders(searchArgs);
+      if (seq !== latestFetch) return;
       orders.value = response.items || [];
       pagination.setFromResponse(response);
       pagination.currentPage.value = page;
     } catch (e: unknown) {
+      if (seq !== latestFetch) return;
       error.value = e instanceof Error ? e.message : 'Failed to fetch orders';
       orders.value = [];
     } finally {
-      loading.value = false;
+      if (seq === latestFetch) loading.value = false;
     }
   }
 
+  function applySearch(form: OrderSearchForm): void {
+    searchForm.value = form;
+    // Set here, not only in fetchOrders: that returns early until the user loads.
+    appliedForm = form;
+    // Off page 1 the page change does the fetch.
+    if (pagination.currentPage.value !== 1) pagination.goToPage(1);
+    else fetchOrders(1, form);
+  }
+
   function resetSearch(): void {
-    searchForm.value = {};
-    fetchOrders(1);
+    applySearch({});
   }
 
   // ── Watch user + companyId for re-fetch ───────────────────────────────────
 
   watch(
     [user, companyIdRef, pagination.currentPage],
-    ([u]: [AnyUser, number | undefined, number]) => { if (u) fetchOrders(pagination.currentPage.value); },
+    ([u]: [AnyUser, number | undefined, number]) => { if (u) fetchOrders(pagination.currentPage.value, appliedForm); },
     { immediate: true }
   );
 
@@ -385,6 +408,7 @@ export function useOrders(options: UseOrdersOptions): UseOrdersReturn {
     itemsPerPage: pagination.itemsPerPage,
     fetchOrders,
     fetchOrder,
+    applySearch,
     goToPage: pagination.goToPage,
     resetSearch,
     downloadPdf,

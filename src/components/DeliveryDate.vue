@@ -275,9 +275,12 @@ watch(
       const isWeekend =
         !isNaN(parsed.getTime()) &&
         (parsed.getDay() === 0 || parsed.getDay() === 6);
+      // A cart outlives the session, so its date can have passed: the API
+      // refuses that one. Today still counts.
+      const isPast = toDayKey(normalized) < toDayKey(new Date().toISOString());
       const tiles = upcomingDates.value;
       const adopt =
-        skipWeekends.value && isWeekend && tiles.length > 0
+        (isPast || (skipWeekends.value && isWeekend)) && tiles.length > 0
           ? tiles[0]
           : normalized;
       selectedDate.value = adopt;

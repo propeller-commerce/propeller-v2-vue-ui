@@ -66,6 +66,9 @@ function buildInfra(deps: PropellerDeps, scope: PropellerScope): PropellerInfra 
     get user() {
       return scope.user;
     },
+    get isAuthenticated() {
+      return scope.isAuthenticated;
+    },
     get companyId() {
       return scope.companyId;
     },

@@ -18,6 +18,16 @@
             </button>
           </template>
         </div>
+        <p
+          v-if="loginNotice"
+          :class="[
+            'propeller-purchase-authorization-configurator__login-notice text-sm',
+            loginNotice.kind === 'error' ? 'text-destructive' : 'text-muted-foreground',
+          ]"
+          :role="loginNotice.kind === 'error' ? 'alert' : 'status'"
+        >
+          {{ loginNoticeText }}
+        </p>
         <template v-if="loading">
           <div class="flex items-center justify-center py-12">
             <div
@@ -200,6 +210,50 @@
                             </template>
 
                             {{ getLabel("delete", "Delete") }}
+                          </button>
+                        </template>
+
+                        <button
+                          v-if="props.onContactLoginCreate && !hasLogin(contact)"
+                          type="button"
+                          class="propeller-purchase-authorization-configurator__create-login text-xs border border-border px-3 py-1.5 rounded-[var(--radius-control)] hover:bg-surface-hover transition disabled:opacity-50 disabled:cursor-not-allowed"
+                          :disabled="isRowLoading(contact.contactId)"
+                          @click="handleContactLoginCreate(contact)"
+                        >
+                          {{ getLabel("createLogin", "Create login") }}
+                        </button>
+                        <template
+                          v-if="props.onContactLoginDelete && hasLogin(contact) && !isCurrentUser(contact.contactId)"
+                        >
+                          <span
+                            v-if="loginConfirmId === contact.contactId"
+                            class="propeller-purchase-authorization-configurator__confirm-remove-login flex items-center gap-2"
+                          >
+                            <span class="text-xs">{{ getLabel("confirmRemoveLogin", "Remove this login?") }}</span>
+                            <button
+                              type="button"
+                              class="text-xs bg-destructive text-destructive-foreground px-3 py-1.5 rounded-[var(--radius-control)] hover:bg-destructive/80 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                              :disabled="isRowLoading(contact.contactId)"
+                              @click="handleContactLoginDelete(contact)"
+                            >
+                              {{ getLabel("removeLoginConfirm", "Remove") }}
+                            </button>
+                            <button
+                              type="button"
+                              class="text-xs border border-border px-3 py-1.5 rounded-[var(--radius-control)] hover:bg-surface-hover transition"
+                              @click="loginConfirmId = null"
+                            >
+                              {{ getLabel("cancel", "Cancel") }}
+                            </button>
+                          </span>
+                          <button
+                            v-else
+                            type="button"
+                            class="propeller-purchase-authorization-configurator__remove-login text-xs border border-border px-3 py-1.5 rounded-[var(--radius-control)] hover:bg-surface-hover transition disabled:opacity-50 disabled:cursor-not-allowed"
+                            :disabled="isRowLoading(contact.contactId)"
+                            @click="loginConfirmId = contact.contactId"
+                          >
+                            {{ getLabel("removeLogin", "Remove login") }}
                           </button>
                         </template>
                       </div>
@@ -479,6 +533,17 @@ export interface PurchaseAuthorizationConfiguratorProps {
   /** Fires after a PAC is deleted. If not provided, refreshes contacts list. */
   afterPurchaseAuthorizationDelete?: (deleted: boolean) => void;
 
+  /**
+   * Shows "Create login" on rows of contacts without a login, and runs this on click. No
+   * default call: the backend allows it only under an elevated key, so the app does it
+   * server-side after checking the caller manages the company. Reject to show an error;
+   * resolve to `{ mailSent: false }` when the set-password mail didn't go out (`loginCreatedNoMail`).
+   */
+  onContactLoginCreate?: (contact: Contact) => Promise<unknown> | void;
+
+  /** Shows "Remove login" (with a confirmation) on other contacts' rows. Same contract as `onContactLoginCreate`. */
+  onContactLoginDelete?: (contact: Contact) => Promise<unknown> | void;
+
   /** Labels for the component */
   labels?: Record<string, string>;
 
@@ -533,6 +598,11 @@ const {
   openAddContactModal,
   closeAddContactModal,
   handleAddContactSubmit,
+  hasLogin,
+  loginConfirmId,
+  loginNotice,
+  handleContactLoginCreate,
+  handleContactLoginDelete,
 } = usePurchaseAuthorizationConfigurator({
   graphqlClient: infra.graphqlClient!,
   user: userRef,
@@ -547,7 +617,20 @@ const {
   afterPurchaseAuthorizationUpdate: props.afterPurchaseAuthorizationUpdate,
   onPurchaseAuthorizationDelete: props.onPurchaseAuthorizationDelete,
   afterPurchaseAuthorizationDelete: props.afterPurchaseAuthorizationDelete,
+  onContactLoginCreate: props.onContactLoginCreate,
+  onContactLoginDelete: props.onContactLoginDelete,
 });
+
+const LOGIN_NOTICE_DEFAULTS = {
+  loginCreated: "Login created. The contact gets an email to set a password.",
+  loginCreatedNoMail:
+    'Login created, but the email to set a password could not be sent. The contact can use "Forgot password".',
+  loginRemoved: "Login removed.",
+  loginActionFailed: "That did not work. Please try again.",
+};
+const loginNoticeText = computed(() =>
+  loginNotice.value ? getLabel(loginNotice.value.key, LOGIN_NOTICE_DEFAULTS[loginNotice.value.key]) : "",
+);
 
 // Wrapper functions to preserve template's function-call style
 function getContacts(): Contact[] {

@@ -10,8 +10,8 @@
  * - Scroll position tracking for responsive sliding
  */
 
-import { ref, type Ref } from 'vue';
-import { CrossupsellService, CrossupsellType, ProductService, ProductStatus } from '@propeller-commerce/propeller-sdk-v2';
+import { ref, unref, type Ref } from 'vue';
+import { CrossupsellService, CrossupsellType, ProductService, ProductStatus, YesNo } from '@propeller-commerce/propeller-sdk-v2';
 import type {
   GraphQLClient,
   Product,
@@ -29,6 +29,7 @@ import type {
 } from '@propeller-commerce/propeller-sdk-v2';
 import { createServices } from '@propeller-commerce/propeller-v2-core-ui';
 import { resolveListingUserId } from '../shared/utils/listingUserId';
+import { itemRef, recentlyViewedRef } from '../shared/utils/recentlyViewed';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -41,7 +42,7 @@ export interface FetchCrossupsellsInput {
 export interface UseProductSliderOptions {
   graphqlClient: GraphQLClient;
   language?: Ref<string>;
-  taxZone?: string;
+  taxZone?: string | Ref<string | undefined>;
   user?: Ref<Contact | Customer | null>;
   companyId?: Ref<number | undefined>;
   configuration?: {
@@ -72,12 +73,14 @@ export interface UseProductSliderReturn {
 export function useProductSlider(options: UseProductSliderOptions): UseProductSliderReturn {
   const { graphqlClient, configuration = {} } = options;
   const languageRef = options.language ?? ref('NL');
-  const taxZone = options.taxZone ?? 'NL';
+  const taxZoneOf = (): string => unref(options.taxZone) || 'NL';
 
   const products = ref<(Product | Cluster)[]>([]) as Ref<(Product | Cluster)[]>;
   const loading = ref(false);
   const error = ref<string | null>(null);
   const canScrollLeft = ref(false);
+  // Only the latest fetch may write: a slower, older response must not overwrite a newer one.
+  let latestFetch = 0;
   const canScrollRight = ref(false);
 
   // ── Price input builder ───────────────────────────────────────────────────
@@ -85,7 +88,7 @@ export function useProductSlider(options: UseProductSliderOptions): UseProductSl
   function buildPriceInput(): PriceCalculateProductInput {
     const user = options.user?.value ?? null;
     const companyId = options.companyId?.value;
-    const input: PriceCalculateProductInput = { taxZone };
+    const input: PriceCalculateProductInput = { taxZone: taxZoneOf() };
     if (companyId) input.companyId = companyId;
     if (user && 'contactId' in user) input.contactId = (user as Contact).contactId;
     if (user && 'customerId' in user) input.customerId = (user as Customer).customerId;
@@ -124,6 +127,7 @@ export function useProductSlider(options: UseProductSliderOptions): UseProductSl
       }
     }
     if (!productIds.length && !clusterIds.length) return items;
+    const statuses = [ProductStatus.A, ProductStatus.P, ProductStatus.T, ProductStatus.S];
 
     const lang = languageRef.value || 'NL';
     // Orderlist scoping only happens on the `category.products` resolver, so
@@ -138,7 +142,7 @@ export function useProductSlider(options: UseProductSliderOptions): UseProductSl
       language: lang,
       page: 1,
       offset: 50,
-      statuses: [ProductStatus.A, ProductStatus.P, ProductStatus.T, ProductStatus.S],
+      statuses,
       hidden: false,
       ...(userId !== undefined && { userId }),
       ...(companyId !== undefined && { companyId }),
@@ -156,14 +160,26 @@ export function useProductSlider(options: UseProductSliderOptions): UseProductSl
     try {
       const response = await createServices(graphqlClient).category.getCategory(variables);
       const resolved = ((response?.products as { items?: unknown[] } | undefined)?.items ?? []) as (Product | Cluster)[];
-      const allowed = new Set<number>();
-      for (const r of resolved) {
-        const id = (r as Product).productId ?? (r as Cluster).clusterId;
-        if (id !== undefined) allowed.add(id);
+      // By ref, so product 7 and cluster 7 stay apart. The search answers a
+      // member's productId with its cluster row, whose `products` lists every
+      // member: a member counts only when it was asked for and the row doesn't
+      // mark it hidden or unlisted.
+      // ponytail: a member an orderlist excludes still passes when a sibling brings
+      // the row back; a second query with `class: PRODUCT` would check it exactly.
+      const allowed = new Set<string>();
+      for (const row of resolved) {
+        const own = itemRef(row);
+        if (own) allowed.add(own);
+        for (const m of (row as Cluster).products ?? []) {
+          const listed = m.hidden !== YesNo.Y && (m.status === undefined || statuses.includes(m.status));
+          const ref = listed && productIds.includes(m.productId) ? recentlyViewedRef('product', m.productId) : null;
+          if (ref) allowed.add(ref);
+        }
       }
+      // An item counts by its own ref: a cluster needs its own row back.
       return items.filter((item) => {
-        const id = (item as Product).productId ?? (item as Cluster).clusterId;
-        return id !== undefined && allowed.has(id);
+        const ref = itemRef(item);
+        return ref !== null && allowed.has(ref);
       });
     } catch {
       // Verification failed — don't blank the slider; show the raw crossupsells.
@@ -177,6 +193,7 @@ export function useProductSlider(options: UseProductSliderOptions): UseProductSl
   // - extracts productTo / clusterTo from each Crossupsell
 
   async function fetchCrossupsells(input: FetchCrossupsellsInput): Promise<void> {
+    const seq = ++latestFetch;
     loading.value = true;
     error.value = null;
     try {
@@ -214,12 +231,15 @@ export function useProductSlider(options: UseProductSliderOptions): UseProductSl
       // the original crossupsell order. If this verification call fails we
       // fall back to the raw items so a transient error doesn't blank the
       // slider.
-      products.value = await filterToAssortment(items);
+      const orderable = await filterToAssortment(items);
+      if (seq !== latestFetch) return;
+      products.value = orderable;
     } catch (e: unknown) {
+      if (seq !== latestFetch) return;
       error.value = e instanceof Error ? e.message : 'Failed to fetch crossupsells';
       products.value = [];
     } finally {
-      loading.value = false;
+      if (seq === latestFetch) loading.value = false;
     }
   }
 
@@ -230,6 +250,7 @@ export function useProductSlider(options: UseProductSliderOptions): UseProductSl
 
   async function fetchProducts(productIds: number[], clusterIds: number[] = []): Promise<void> {
     if (!productIds.length && !clusterIds.length) return;
+    const seq = ++latestFetch;
     loading.value = true;
     error.value = null;
     try {
@@ -276,13 +297,15 @@ export function useProductSlider(options: UseProductSliderOptions): UseProductSl
       };
 
       const response = await service.getCategory(variables);
+      if (seq !== latestFetch) return;
       const productsResponse = response?.products as { items?: unknown[] } | undefined;
       products.value = (productsResponse?.items ?? []) as (Product | Cluster)[];
     } catch (e: unknown) {
+      if (seq !== latestFetch) return;
       error.value = e instanceof Error ? e.message : 'Failed to fetch products';
       products.value = [];
     } finally {
-      loading.value = false;
+      if (seq === latestFetch) loading.value = false;
     }
   }
 

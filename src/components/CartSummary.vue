@@ -15,6 +15,15 @@
         <span class="propeller-cart-summary__label">{{ getLabel('discount', 'Discount:') }}</span
         ><span class="propeller-cart-summary__value">-{{ formatItemPrice(discountAmount) }}</span>
       </div>
+      <ul
+        v-if="promotionNames.length > 0"
+        class="propeller-cart-summary__promotions -mt-2 text-sm text-success"
+        role="list"
+        :aria-label="getLabel('appliedPromotions', 'Applied promotions')"
+        data-row="promotions"
+      >
+        <li v-for="(name, index) in promotionNames" :key="index" class="propeller-cart-summary__promotion">{{ name }}</li>
+      </ul>
     </template>
 
     <template v-if="hasTransactionCosts">
@@ -105,7 +114,9 @@ import { useCart } from '../composables/vue/useCart';
 import { getLabel as _getLabel, isOverAuthorizationLimit } from '@propeller-commerce/propeller-v2-core-ui';
 import { localeForLanguage } from '@propeller-commerce/propeller-v2-core-ui';
 import { formatPrice as _formatPrice } from '@propeller-commerce/propeller-v2-core-ui';
+import { inclVatCart } from '../composables/shared/utils/inclVatCart';
 import { formatVatRate, vatRate } from '../composables/shared/utils/vatRate';
+import { orderTotalPromotionNames } from '../composables/shared/utils/cartPromotions';
 import { useInfraProps } from '../composables/vue/useInfraProps';
 
 export interface CartSummaryProps {
@@ -121,7 +132,7 @@ export interface CartSummaryProps {
   /** Cart summary block title */
   title?: string;
 
-  /** Labels for the component */
+  /** Labels for the component; `appliedPromotions` names the list of order-total promotions. */
   labels?: Record<string, string>;
 
   /** Display the subtotal of the shopping cart */
@@ -265,6 +276,7 @@ const hasDiscount = computed(() => {
 const discountAmount = computed(() => {
   return props.cart?.total?.discount || 0;
 });
+const promotionNames = computed(() => orderTotalPromotionNames(props.cart));
 // Transaction costs are already inside total.totalGross, so without this line
 // the panel's own rows never add up to "Total excl. VAT". Mirrors
 // the transaction-costs row OrderTotals has always rendered.
@@ -304,7 +316,7 @@ const totalInclVat = computed(() => {
 // and the header sidebar always agree.
 const showRequestAuthorizationButton = computed(() =>
   // Against props.cart, not the composable's internal one - see the note above.
-  isOverAuthorizationLimit(infra.user as any, infra.companyId as any, props.cart as any),
+  isOverAuthorizationLimit(infra.user as any, infra.companyId as any, inclVatCart(props.cart) as any),
 );
 
 function getLabel(key: string, fallback: string): ReturnType<CartSummaryState['getLabel']> {

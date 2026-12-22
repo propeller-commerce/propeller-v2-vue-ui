@@ -34,6 +34,7 @@ import {
   type AnyUser,
   type Result,
 } from '@propeller-commerce/propeller-v2-core-ui';
+import { inclVatCart } from '../shared/utils/inclVatCart';
 
 export interface UseCartOptions {
   graphqlClient: GraphQLClient;
@@ -162,7 +163,7 @@ export function useCart(options: UseCartOptions): UseCartReturn {
   // underscore-prefixed SDK shapes.
   const checkoutAllowed = computed<boolean>(() => {
     if (cartId.value && !cart.value) return false;
-    return isCheckoutAllowed(user.value, resolvedCompanyIdRef.value, cart.value);
+    return isCheckoutAllowed(user.value, resolvedCompanyIdRef.value, inclVatCart(cart.value));
   });
 
   function getMinQuantity(product: Product | null | undefined): number {

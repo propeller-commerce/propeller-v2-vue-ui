@@ -50,7 +50,8 @@
         type="button"
         class="propeller-add-to-cart__submit flex-1 min-w-0 basis-full md:basis-auto inline-flex justify-center items-center gap-2 h-10 px-3 sm:px-6 border border-transparent text-sm font-medium rounded-[var(--radius-control)] text-primary-foreground bg-secondary hover:bg-secondary/80 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-secondary disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         @click="async (event) => handleAddToCart()"
-        :disabled="loading"
+        :disabled="loading || userPending"
+        :aria-busy="userPending || undefined"
       >
         <svg
           class="propeller-add-to-cart__icon w-[1.1em] h-[1.1em] flex-shrink-0"
@@ -370,6 +371,7 @@ import { onMounted, ref, computed, type Component } from "vue";
 import { CartChildItemInput, GraphQLClient, Product, Cart, Contact, Customer, TransformationsInput, MediaImageProductSearchInput, CartMainItem, CartBaseItem, Cluster, PurchaseAuthorizationConfig } from "@propeller-commerce/propeller-sdk-v2";
 import { useCart } from "../composables/vue/useCart";
 import { useInfraProps } from '../composables/vue/useInfraProps';
+import { useUserPending } from '../composables/vue/useUserPending';
 import CartBonusItems from './CartBonusItems.vue';
 import { getLabel as _getLabel, getLanguageString } from '@propeller-commerce/propeller-v2-core-ui';
 import { localeForLanguage, resolveOrderableQuantity, incrementOrderableQuantity, decrementOrderableQuantity } from '@propeller-commerce/propeller-v2-core-ui';
@@ -595,6 +597,9 @@ const infra = useInfraProps(props);
 const PriceImpl = computed(() => props.priceComponent ?? DefaultProductPrice);
 
 const userRef = computed(() => infra.user ?? null);
+// Signed in, user not loaded, no cart yet: an add now would start an anonymous cart.
+const userWait = useUserPending(() => infra.isAuthenticated, () => infra.user);
+const userPending = computed(() => userWait.value && !props.cartId);
 const companyRef = computed(() => infra.companyId);
 
 const { cart, loading, checkoutAllowed, addItem, getMinQuantity, getStep } =
@@ -716,7 +721,7 @@ function getProductPrice(): ReturnType<AddToCartState["getProductPrice"]> {
 async function handleAddToCart(): ReturnType<
   AddToCartState["handleAddToCart"]
 > {
-  if (!infra.graphqlClient) return;
+  if (!infra.graphqlClient || userPending.value) return;
   if (props.beforeAddToCart && !props.beforeAddToCart()) return;
   success.value = false;
   // Snapshot before the mutation so the modal can tell which bonus items this

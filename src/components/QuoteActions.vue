@@ -8,6 +8,14 @@
       </div>
     </template>
 
+    <template v-else-if="isOverLimit">
+      <div
+        class="propeller-quote-actions__over-limit text-sm text-muted-foreground bg-surface-hover/50 border border-border rounded-[var(--radius-container)] p-3"
+      >
+        {{ getLabel('overLimitMessage', 'Your authorization limit is too low to place this quote as an order. Please contact us.') }}
+      </div>
+    </template>
+
     <template v-else>
       <template v-if="showTermsAndConditions">
         <div class="flex items-center space-x-2 pt-2">
@@ -56,14 +64,23 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 
-import { Order, GraphQLClient } from '@propeller-commerce/propeller-sdk-v2';
+import { Order, GraphQLClient, type Contact, type Customer } from '@propeller-commerce/propeller-sdk-v2';
 import { useOrders } from '../composables/vue/useOrders';
-import { getLabel as _getLabel } from '@propeller-commerce/propeller-v2-core-ui';
+import { getLabel as _getLabel, isOverAuthorizationLimit } from '@propeller-commerce/propeller-v2-core-ui';
 import { useInfraProps } from '../composables/vue/useInfraProps';
 
 export interface QuoteActionsProps {
   /** GraphQL client for the Propeller SDK */
   graphqlClient?: GraphQLClient;
+
+  /** The signed-in user; a purchaser above their authorization limit cannot accept. Resolved from PropellerProvider when omitted. */
+  user?: Contact | Customer | null;
+
+  /**
+   * @deprecated Not used: a quote without a company is measured against the user's default company,
+   * as the server checks it.
+   */
+  companyId?: number;
 
   /** The quotation for which the actions will take place */
   quote: Order;
@@ -120,8 +137,21 @@ const isExpired = computed(() => {
   if (Number.isNaN(validUntilDate.getTime())) return false;
   return validUntilDate.getTime() < Date.now();
 });
+// Over-limit purchaser: the quote total incl. VAT against their limit for the quote's company, as the
+// server checks it: a quote without a company counts for the default company, one without a total is over.
+const isOverLimit = computed(() => {
+  const quote = props.quote as unknown as { companyId?: number; total?: { net?: number } } | undefined;
+  if (!quote) return false;
+  const user = (infra.user ?? null) as Contact | Customer | null;
+  const companyId = quote.companyId ?? (user && 'company' in user ? user.company?.companyId : undefined);
+  // The incl.-VAT total under both names, so any core-ui version compares incl. VAT.
+  const net = typeof quote.total?.net === 'number' ? quote.total.net : Infinity;
+  const measured = { total: { totalNet: net, totalGross: net } };
+  return isOverAuthorizationLimit(user, companyId, measured);
+});
 const isAcceptDisabled = computed(() => {
-  if (showTermsAndConditions && !termsAccepted.value) return true;
+  if (isOverLimit.value) return true;
+  if (showTermsAndConditions.value && !termsAccepted.value) return true;
   if (loading.value) return true;
   return false;
 });

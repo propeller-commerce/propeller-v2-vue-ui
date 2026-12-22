@@ -139,6 +139,7 @@
               class="propeller-grid-filters__availability-quantity-input w-10 h-full px-0 text-center font-medium text-foreground bg-transparent border-0 focus:outline-none focus:ring-0 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
               :aria-label="getLabel('atLeast', 'at least')"
               :min="MIN_STOCK_THRESHOLD"
+              :max="MAX_STOCK_THRESHOLD"
               :step="1"
               :value="minStockInput"
               :disabled="!!isLoading"
@@ -150,7 +151,7 @@
               type="button"
               class="propeller-grid-filters__quantity-increase h-full w-8 flex items-center justify-center text-muted-foreground disabled:opacity-40 disabled:cursor-not-allowed hover:bg-accent hover:text-foreground transition-colors"
               :aria-label="getLabel('quantityIncrease', 'Increase quantity')"
-              :disabled="!!isLoading"
+              :disabled="!!isLoading || minStock >= MAX_STOCK_THRESHOLD"
               @click="() => handleMinStockChange(minStock + 1)"
             >
               +
@@ -204,9 +205,29 @@
         </button>
         <template v-if="isExpanded(getFilterName(filter))">
           <div class="propeller-grid-filters__options pt-2 space-y-1.5">
+            <div
+              v-if="hasOptionSearch(filter)"
+              class="propeller-grid-filters__search pb-1"
+            >
+              <input
+                type="search"
+                autocomplete="off"
+                class="propeller-grid-filters__search-input w-full px-2.5 h-8 rounded-[var(--radius-control)] border border-border bg-card text-sm focus:outline-none focus:ring-1 focus:ring-secondary"
+                :placeholder="getLabel('searchOptions', 'Search options')"
+                :aria-label="getLabel('searchOptions', 'Search options')"
+                :value="getOptionQuery(filter)"
+                @input="(e) => (optionQueries[getFilterName(filter)] = (e.target as HTMLInputElement).value)"
+              />
+              <p
+                v-if="!hasMatches(filter)"
+                class="propeller-grid-filters__search-empty pt-1.5 text-sm text-foreground-subtle italic"
+              >
+                {{ getLabel("noOptionsMatch", "No matches") }}
+              </p>
+            </div>
             <template
               :key="option.value"
-              v-for="(option, index) in getValidOptions(filter)"
+              v-for="(option, index) in getVisibleOptions(filter)"
             >
               <label
                 class="propeller-grid-filters__option flex items-center gap-2 cursor-pointer group"
@@ -239,9 +260,25 @@
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue';
 
-import { Contact, Customer, AttributeFilter } from "@propeller-commerce/propeller-sdk-v2";
+import { Contact, Customer, AttributeFilter, AttributeTextFilter } from "@propeller-commerce/propeller-sdk-v2";
 import { getLabel as _getLabel, isContentHidden, type Availability, MIN_STOCK_THRESHOLD } from "@propeller-commerce/propeller-v2-core-ui";
 import { useInfraProps } from '../composables/vue/useInfraProps';
+
+// Largest stock quantity the stepper takes: the API's stock filter is a GraphQL
+// Int. Same value as core-ui's MAX_STOCK_THRESHOLD (kept local so this works
+// with any core-ui ^0.13).
+const MAX_STOCK_THRESHOLD = 99999;
+
+// Lower case without accents, so "reseau" finds "Réseau".
+function foldText(text: string): string {
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+// Every word of the query must appear in the option, in any order.
+function matchesQuery(option: AttributeTextFilter, query: string): boolean {
+  const text = foldText(String(option.value));
+  return foldText(query).split(/\s+/).every((word) => text.includes(word));
+}
 
 export interface GridFiltersProps {
   /** Currency symbol shown in the price-range inputs. Resolved from <PropellerProvider> when omitted; defaults to '€'. */
@@ -250,6 +287,7 @@ export interface GridFiltersProps {
   /**
    * Attribute filter definitions from the ProductGrid API response.
    * Each entry describes one filterable attribute (e.g. colour, brand, size).
+   * Options with no products or an empty value are not shown, nor is a group left without options.
    */
   filters: AttributeFilter[];
 
@@ -332,6 +370,14 @@ export interface GridFiltersProps {
   onAvailabilityChange?: (sel: Availability, minStock: number) => void;
 
   /**
+   * Give a filter group with more options than this a search field above its
+   * options. Unset (the default) shows no search field. Every typed word must
+   * appear in the option, in any order; case and accents don't count. Ticked
+   * options stay visible. Labels: `searchOptions`, `noOptionsMatch`.
+   */
+  optionSearchThreshold?: number;
+
+  /**
    * When true, all checkboxes and price inputs are disabled.
    * Wire to ProductGrid's `onLoadingChange` to block rapid re-clicks while a fetch is in flight.
    */
@@ -396,6 +442,8 @@ const currentMax = ref<GridFiltersState["currentMax"]>(9999);
 const minInput = ref<string>("0");
 const maxInput = ref<string>("9999");
 const expandedFilters = ref<GridFiltersState["expandedFilters"]>({});
+// Search text per filter group, by attribute name. Kept when new counts arrive.
+const optionQueries = ref<Record<string, string>>({});
 const isPending = ref<GridFiltersState["isPending"]>(false);
 // Last range pushed to the parent — guards applyPrice against no-op re-applies
 // that would leave isPending (panel blur/disable) stuck on.
@@ -453,9 +501,14 @@ watch(
     currentMin.value = (props.priceMin as number) || 0;
     currentMax.value = (props.priceMax as number) || 9999;
     expandedFilters.value = {};
-    availability.value = "all";
-    minStock.value = MIN_STOCK_THRESHOLD;
-    minStockInput.value = String(MIN_STOCK_THRESHOLD);
+    optionQueries.value = {};
+    // Back to the parent's active selection, not the defaults: a pulse that
+    // keeps a filter (a new search term that keeps in-stock) must not show it
+    // cleared, and the adopt watchers below don't re-run for unchanged props.
+    if (props.activeTextFilters) selectedFilters.value = props.activeTextFilters as Record<string, string[]>;
+    availability.value = props.activeAvailability || "all";
+    minStock.value = (props.activeMinStock as number) ?? MIN_STOCK_THRESHOLD;
+    minStockInput.value = String(minStock.value);
   },
   { immediate: true },
 );
@@ -476,6 +529,7 @@ watch(
     minStock.value = (props.activeMinStock as number) ?? MIN_STOCK_THRESHOLD;
     minStockInput.value = String((props.activeMinStock as number) ?? MIN_STOCK_THRESHOLD);
   },
+  { immediate: true },
 );
 watch(
   () => [props.activePriceMin, props.activePriceMax],
@@ -555,18 +609,36 @@ function getFilteredFilters(): ReturnType<
   GridFiltersState["getFilteredFilters"]
 > {
   const list = (props.filters as AttributeFilter[]) || [];
-  return list.filter((f: AttributeFilter) => {
-    const opts = (f?.textFilters as any[]) || [];
-    return opts.some(
-      (o: any) => (o?.count || 0) > 0 || (o?.countActive || 0) > 0,
-    );
-  });
+  return list.filter((f: AttributeFilter) => getValidOptions(f).length > 0);
 }
+// An option needs products and a label: a product that stores '' for an
+// attribute comes back as a blank option, which rendered as a lone "(12)".
 function getValidOptions(
   filter: AttributeFilter,
 ): ReturnType<GridFiltersState["getValidOptions"]> {
   return (((filter as AttributeFilter)?.textFilters as any[]) || []).filter(
-    (o: any) => (o?.count || 0) > 0 || (o?.countActive || 0) > 0,
+    (o: any) =>
+      ((o?.count || 0) > 0 || (o?.countActive || 0) > 0) &&
+      String(o?.value ?? "").trim() !== "",
+  );
+}
+function hasOptionSearch(filter: AttributeFilter): boolean {
+  const threshold = props.optionSearchThreshold;
+  return threshold !== undefined && getValidOptions(filter).length > threshold;
+}
+// Empty while the group shows no search field, so a kept query can't hide options.
+function getOptionQuery(filter: AttributeFilter): string {
+  return hasOptionSearch(filter) ? optionQueries.value[getFilterName(filter)] || "" : "";
+}
+function hasMatches(filter: AttributeFilter): boolean {
+  const query = getOptionQuery(filter);
+  return getValidOptions(filter).some((o) => matchesQuery(o, query));
+}
+// Ticked options stay, so a selection never disappears.
+function getVisibleOptions(filter: AttributeFilter): AttributeTextFilter[] {
+  const query = getOptionQuery(filter);
+  return getValidOptions(filter).filter(
+    (o) => matchesQuery(o, query) || isSelected(getFilterName(filter), o.value),
   );
 }
 function getSelectedCount(): ReturnType<GridFiltersState["getSelectedCount"]> {
@@ -648,7 +720,10 @@ function handleAvailabilityChange(
 function handleMinStockChange(
   value: number,
 ): ReturnType<GridFiltersState["handleMinStockChange"]> {
-  const n = Math.max(Math.floor(value) || MIN_STOCK_THRESHOLD, MIN_STOCK_THRESHOLD);
+  const n = Math.min(
+    Math.max(Math.floor(value) || MIN_STOCK_THRESHOLD, MIN_STOCK_THRESHOLD),
+    MAX_STOCK_THRESHOLD,
+  );
   const prev = minStock.value;
   minStock.value = n;
   minStockInput.value = String(n);

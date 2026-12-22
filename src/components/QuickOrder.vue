@@ -16,6 +16,7 @@ import type { Cart, Contact, Customer, GraphQLClient, MediaImageProductSearchInp
 import { formatPrice as _formatPrice, getLabel as _getLabel } from '@propeller-commerce/propeller-v2-core-ui';
 import { localeForLanguage, resolveOrderableQuantity } from '@propeller-commerce/propeller-v2-core-ui';
 import { useInfraProps } from '../composables/vue/useInfraProps';
+import { useUserPending } from '../composables/vue/useUserPending';
 import { useQuickOrder, type QuickOrderMatch } from '../composables/vue/useQuickOrder';
 import PropellerImg from './PropellerImg.vue';
 
@@ -153,6 +154,8 @@ const props = withDefaults(defineProps<QuickOrderProps>(), {
   includeTax: undefined,
 });
 const infra = useInfraProps(props);
+// Signed in but the user hasn't loaded: submitting now would fill an anonymous cart.
+const userPending = useUserPending(() => infra.isAuthenticated, () => infra.user);
 
 const currency = computed(() => props.currency ?? '€');
 const language = computed(() => (infra.language as string) ?? props.language ?? 'NL');
@@ -179,9 +182,9 @@ function displayPrice(n: number): string {
 
 const { submitting, searchProducts, submit } = useQuickOrder({
   graphqlClient: infra.graphqlClient!,
-  user: infra.user ?? null,
-  companyId: infra.companyId,
-  language: language.value,
+  user: () => infra.user ?? null,
+  companyId: () => infra.companyId,
+  language,
   configuration: props.configuration,
   taxZone: props.taxZone,
   orderlistIds: props.orderlistIds,
@@ -331,6 +334,7 @@ async function onFileChosen(e: Event) {
 
 // ── Submit ────────────────────────────────────────────────────────────────────
 async function handleSubmit() {
+  if (userPending.value) return;
   const lines = rows.value
     .filter((r) => r.productId)
     .map((r) => ({ productId: r.productId as number, quantity: r.quantity, clusterId: r.clusterId, code: r.code }));
@@ -480,7 +484,8 @@ async function handleSubmit() {
         <div class="flex items-center justify-end mt-6 pt-4 border-t border-border">
           <button
             type="button"
-            :disabled="submitting || resolvedCount === 0"
+            :disabled="submitting || resolvedCount === 0 || userPending"
+            :aria-busy="userPending || undefined"
             class="bg-primary text-primary-foreground px-6 py-2.5 rounded font-medium hover:bg-primary/90 transition disabled:opacity-50 disabled:cursor-not-allowed"
             @click="handleSubmit"
           >

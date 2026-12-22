@@ -868,6 +868,8 @@ export interface ProductCardProps {
 
   /** Authenticated user — used for cart creation / lookup. Resolved from PropellerProvider when omitted. */
   user?: Contact | Customer | null;
+  /** True when a session exists, even before `user` has loaded. Resolved from PropellerProvider when omitted. */
+  isAuthenticated?: boolean;
 
   /**
    * Portal access mode — `'open'` / `'semi-closed'` / `'closed'`. Resolved from

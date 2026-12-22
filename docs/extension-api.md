@@ -318,6 +318,7 @@ the cascade.
 - `image` — line-item image
 - `title` — line-item title
 - `sku` — SKU line
+- `promotion` — the line's promotion: badge, name, discount per piece (rendered only with one)
 - `surcharges` — surcharges list
 - `stock` — stock indicator
 - `bundleItems` — child items of a bundle line

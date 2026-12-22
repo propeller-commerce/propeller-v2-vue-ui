@@ -180,7 +180,8 @@
                 <button
                   class="propeller-product-bundles__submit w-full px-6 py-3 bg-primary text-primary-foreground rounded-[var(--radius-container)] font-semibold hover:bg-primary/90 transition disabled:opacity-50 disabled:cursor-not-allowed text-base"
                   @click="async (event) => handleAddToCart(bundle)"
-                  :disabled="addingBundleId === bundle.id"
+                  :disabled="addingBundleId === bundle.id || userPending"
+                  :aria-busy="userPending || undefined"
                   :data-loading="
                     addingBundleId === bundle.id ? 'true' : 'false'
                   "
@@ -482,6 +483,7 @@ import { localeForLanguage } from '@propeller-commerce/propeller-v2-core-ui';
 import { getProductImageUrl as _getProductImageUrl } from '@propeller-commerce/propeller-v2-core-ui';
 import { formatPrice as _formatPrice } from '@propeller-commerce/propeller-v2-core-ui';
 import { useInfraProps } from '../composables/vue/useInfraProps';
+import { useUserPending } from '../composables/vue/useUserPending';
 import PropellerImg from './PropellerImg.vue';
 
 export interface ProductBundlesProps {
@@ -655,6 +657,9 @@ const infra = useInfraProps(props);
 const userRef = computed(() => infra.user ?? null);
 const companyRef = computed(() => infra.companyId);
 const langRef = computed(() => infra.language || "NL");
+// Signed in, user not loaded, no cart yet: adding now would start an anonymous cart.
+const userWait = useUserPending(() => infra.isAuthenticated, () => infra.user);
+const userPending = computed(() => userWait.value && !(props.cartId || composableCartId.value));
 
 const {
   bundles,
@@ -778,7 +783,7 @@ function closeModal(): ReturnType<ProductBundlesState["closeModal"]> {
 async function handleAddToCart(
   bundle: Bundle,
 ): ReturnType<ProductBundlesState["handleAddToCart"]> {
-  if (addingBundleId.value || adding.value) return;
+  if (addingBundleId.value || adding.value || userPending.value) return;
   addingBundleId.value = bundle.id;
   try {
     if (props.onAddBundleToCart) {

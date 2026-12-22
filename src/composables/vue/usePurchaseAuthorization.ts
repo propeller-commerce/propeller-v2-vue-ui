@@ -42,6 +42,12 @@ const EMPTY_CONTACT_FORM: AddContactFormState = {
   gender: '', email: '', firstName: '', middleName: '', lastName: '', phone: '',
 };
 
+/** Outcome of a create/remove-login action; `key` is the label to show. */
+export interface ContactLoginNotice {
+  kind: 'success' | 'error';
+  key: 'loginCreated' | 'loginCreatedNoMail' | 'loginRemoved' | 'loginActionFailed';
+}
+
 /** Checks if a user is an authorization manager for the given company. Works on plain objects from localStorage. */
 function checkIsAuthManager(user: Contact | Customer | null | undefined, companyId: number): boolean {
   if (!user || !('contactId' in user)) return false;
@@ -73,6 +79,15 @@ export interface UsePurchaseAuthorizationConfiguratorOptions {
   afterPurchaseAuthorizationUpdate?: (pac: PurchaseAuthorizationConfig) => void;
   onPurchaseAuthorizationDelete?: (pac: PurchaseAuthorizationConfig) => void;
   afterPurchaseAuthorizationDelete?: (deleted: boolean) => void;
+  /**
+   * Gives a contact without a login (`contact.login` empty) a webshop login. No default:
+   * the backend allows it only under an elevated key, so the app runs it server-side after
+   * checking the caller manages the company. Reject to show `loginActionFailed`; resolve to
+   * `{ mailSent: false }` when the login was made but the set-password mail didn't go out.
+   */
+  onContactLoginCreate?: (contact: Contact) => Promise<unknown> | void;
+  /** Removes a contact's login after an inline confirmation. Same contract as `onContactLoginCreate`. */
+  onContactLoginDelete?: (contact: Contact) => Promise<unknown> | void;
 }
 
 export interface UsePurchaseAuthorizationConfiguratorReturn {
@@ -111,6 +126,17 @@ export interface UsePurchaseAuthorizationConfiguratorReturn {
   openAddContactModal: () => void;
   closeAddContactModal: () => void;
   handleAddContactSubmit: () => Promise<void>;
+  // Contact logins
+  /** `true` when the contact has a webshop login. */
+  hasLogin: (contact: Contact) => boolean;
+  /** Contact whose login removal awaits confirmation, or `null`. */
+  loginConfirmId: Ref<number | null>;
+  /** Result of the last create/remove-login action, or `null`. */
+  loginNotice: Ref<ContactLoginNotice | null>;
+  /** Runs `onContactLoginCreate` for the contact, then reloads the page. */
+  handleContactLoginCreate: (contact: Contact) => Promise<void>;
+  /** Runs `onContactLoginDelete` for the contact, then reloads the page. */
+  handleContactLoginDelete: (contact: Contact) => Promise<void>;
 }
 
 export function usePurchaseAuthorizationConfigurator(
@@ -128,6 +154,8 @@ export function usePurchaseAuthorizationConfigurator(
   const addContactForm = ref<AddContactFormState>({ ...EMPTY_CONTACT_FORM });
   const addContactLoading = ref(false);
   const addContactError = ref('');
+  const loginConfirmId = ref<number | null>(null);
+  const loginNotice = ref<ContactLoginNotice | null>(null);
 
   const isAuthManager = computed(() => checkIsAuthManager(user.value, companyId.value));
 
@@ -303,6 +331,33 @@ export function usePurchaseAuthorizationConfigurator(
     }
   }
 
+  function hasLogin(contact: Contact): boolean { return !!contact.login; }
+
+  async function runLoginAction(contact: Contact, action: 'create' | 'delete'): Promise<void> {
+    const handler = action === 'create' ? options.onContactLoginCreate : options.onContactLoginDelete;
+    const id = contact.contactId;
+    // Never the manager's own row (the server refuses it too).
+    if (!handler || isCurrentUser(id)) return;
+    loginConfirmId.value = null;
+    loginNotice.value = null;
+    actionLoading.value = { ...actionLoading.value, [id]: true };
+    try {
+      const result = await handler(contact);
+      const noMail = action === 'create' && (result as { mailSent?: unknown } | undefined)?.mailSent === false;
+      loginNotice.value = noMail
+        ? { kind: 'error', key: 'loginCreatedNoMail' }
+        : { kind: 'success', key: action === 'create' ? 'loginCreated' : 'loginRemoved' };
+      await loadCompany(currentPage.value);
+    } catch {
+      loginNotice.value = { kind: 'error', key: 'loginActionFailed' };
+    } finally {
+      actionLoading.value = { ...actionLoading.value, [id]: false };
+    }
+  }
+
+  const handleContactLoginCreate = (contact: Contact) => runLoginAction(contact, 'create');
+  const handleContactLoginDelete = (contact: Contact) => runLoginAction(contact, 'delete');
+
   return {
     company: company as Ref<Company | null>,
     loading,
@@ -333,6 +388,11 @@ export function usePurchaseAuthorizationConfigurator(
     openAddContactModal,
     closeAddContactModal,
     handleAddContactSubmit,
+    hasLogin,
+    loginConfirmId,
+    loginNotice,
+    handleContactLoginCreate,
+    handleContactLoginDelete,
   };
 }
 

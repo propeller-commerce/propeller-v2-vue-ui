@@ -10,7 +10,7 @@
  * - forgotPassword: UserService.sendPasswordResetEmail
  */
 
-import { ref, type Ref } from 'vue';
+import { ref, unref, type MaybeRef, type Ref } from 'vue';
 import { AddressType, Gender, LoginService, UserService, YesNo, MagicTokenService } from '@propeller-commerce/propeller-sdk-v2';
 import type {
   GraphQLClient,
@@ -99,8 +99,26 @@ export interface RegisterCustomerInput {
   sameDeliveryAsBilling?: boolean;
 }
 
+/** What `onRegisterSubmit` receives: the form data and the registration options. */
+export type RegisterSubmitRequest = {
+  /** Language for the new account and its emails. */
+  preferredLanguage: string;
+  /** Sign the new account in after registering. */
+  autoLogin: boolean;
+  /** Send the welcome email. */
+  sendWelcomeEmail: boolean;
+} & (
+  | { userType: 'Contact'; input: RegisterContactInput }
+  | { userType: 'Customer'; input: RegisterCustomerInput }
+);
+
+/** Registers on the app's server; resolves to the signed-in user, or `null` when not signed in. Throws on failure. */
+export type RegisterSubmitHandler = (request: RegisterSubmitRequest) => Promise<Contact | Customer | null>;
+
 export interface UseAuthOptions {
   graphqlClient: GraphQLClient;
+  /** Replaces the browser-side registration calls with the app's own (e.g. a server route). A ref is read at submit time. */
+  onRegisterSubmit?: MaybeRef<RegisterSubmitHandler | undefined>;
   language?: string;
   onAuthHeaderUpdate?: (token: string) => void;
   configuration?: any;
@@ -146,9 +164,28 @@ const isViewerSearchInput = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export function useAuth(options: UseAuthOptions): UseAuthReturn {
-  const { graphqlClient, language = 'NL', onAuthHeaderUpdate, configuration } = options;
+  const { graphqlClient, language = 'NL', onAuthHeaderUpdate, configuration, onRegisterSubmit } = options;
   const loading = ref(false);
   const error = ref<string | null>(null);
+
+  // The app registers (no tokens reach this composable); `user` is set only when signed in.
+  async function submitRegistration(
+    request: RegisterSubmitRequest,
+    handler: RegisterSubmitHandler,
+  ): Promise<Result<AuthSuccess, string>> {
+    loading.value = true;
+    error.value = null;
+    try {
+      const user = await handler(request);
+      return ok(user ? { user } : {});
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Registration failed';
+      error.value = msg;
+      return err(msg);
+    } finally {
+      loading.value = false;
+    }
+  }
 
   // ── Login ─────────────────────────────────────────────────────────────────
 
@@ -309,6 +346,13 @@ export function useAuth(options: UseAuthOptions): UseAuthReturn {
     autoLogin = true,
     sendWelcomeEmail = true,
   ): Promise<Result<AuthSuccess, string>> {
+    const submit = unref(onRegisterSubmit);
+    if (submit) {
+      return submitRegistration(
+        { userType: 'Contact', input, preferredLanguage, autoLogin, sendWelcomeEmail },
+        submit,
+      );
+    }
     loading.value = true;
     error.value = null;
     try {
@@ -485,6 +529,13 @@ export function useAuth(options: UseAuthOptions): UseAuthReturn {
     autoLogin = true,
     sendWelcomeEmail = true,
   ): Promise<Result<AuthSuccess, string>> {
+    const submit = unref(onRegisterSubmit);
+    if (submit) {
+      return submitRegistration(
+        { userType: 'Customer', input, preferredLanguage, autoLogin, sendWelcomeEmail },
+        submit,
+      );
+    }
     loading.value = true;
     error.value = null;
     try {

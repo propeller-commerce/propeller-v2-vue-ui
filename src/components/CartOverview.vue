@@ -273,6 +273,7 @@ import { Cart, CartAddress, Contact, Customer, GraphQLClient } from "@propeller-
 import { getLabel as _getLabel, isOverAuthorizationLimit } from '@propeller-commerce/propeller-v2-core-ui';
 import { useInfraProps } from '../composables/vue/useInfraProps';
 import { getCountryName as _getCountryName } from '@propeller-commerce/propeller-v2-core-ui';
+import { inclVatCart } from '../composables/shared/utils/inclVatCart';
 
 export interface CartOverviewProps {
   /** GraphQL client for the Propeller SDK. Resolved from PropellerProvider when omitted. */
@@ -367,7 +368,7 @@ const overLimit = computed(() =>
   isOverAuthorizationLimit(
     (infra.user ?? props.user) as never,
     (infra.companyId ?? props.companyId) as never,
-    props.cart as never,
+    inclVatCart(props.cart) as never,
   ),
 );
 

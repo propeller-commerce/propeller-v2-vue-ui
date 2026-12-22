@@ -92,18 +92,35 @@
       </slot>
 
       <slot
+        v-if="promotion"
+        name="promotion"
+        :cartItem="cartItem"
+        :promotion="promotion"
+        :labels="labels"
+      >
+        <div class="propeller-cart-item__promotion mt-1 text-xs text-success">
+          <span
+            class="propeller-cart-item__promotion-badge inline-block rounded-[var(--radius-control)] bg-success/10 px-1.5 py-0.5 font-semibold mr-1.5"
+            >{{ getLabel("promotion", "Promotion") }}</span
+          >
+          <span v-if="promotion.name" class="propeller-cart-item__promotion-name font-medium">{{ promotion.name }}</span>
+          <p class="propeller-cart-item__promotion-details mt-0.5 text-muted-foreground">{{ promotion.details }}</p>
+        </div>
+      </slot>
+
+      <slot
         v-if="!isBundleItem()"
         name="surcharges"
         :cartItem="cartItem"
         :surcharges="getSurcharges()"
-        :includeTax="includeTax"
+        :includeTax="includesTax()"
         :labels="labels"
       >
         <component
           v-if="props.surchargesComponent"
           :is="SurchargesImpl"
           :cart-item="cartItem"
-          :include-tax="includeTax"
+          :include-tax="includesTax()"
           :labels="labels"
         />
         <div
@@ -375,7 +392,8 @@
         :price="cartItem.product?.price"
         :formattedPrice="getFormattedPrice()"
         :bundlePrice="getBundlePrice()"
-        :includeTax="includeTax"
+        :promotion="promotion"
+        :includeTax="includesTax()"
         :currency="infra.currency"
         :labels="labels"
       >
@@ -395,14 +413,28 @@
             (`cartItem.product.price`). The injected price will not include
             line-level surcharges or totals.
           -->
+          <div
+            v-if="promotion && !props.priceComponent"
+            class="propeller-cart-item__price-group flex flex-col items-end"
+          >
+            <s class="propeller-cart-item__price-before text-xs text-foreground-subtle whitespace-nowrap"
+              ><span class="sr-only">{{ getLabel("originalPrice", "Original price") }}: </span>{{ promotion.totalBefore }}</s
+            >
+            <p
+              class="propeller-cart-item__price text-sm md:text-base font-bold text-foreground whitespace-nowrap"
+            >
+              {{ getFormattedPrice() }}
+            </p>
+          </div>
           <p
+            v-else
             class="propeller-cart-item__price text-sm md:text-base font-bold text-foreground whitespace-nowrap"
           >
             <component
               v-if="props.priceComponent"
               :is="PriceImpl"
               :price="cartItem?.product?.price"
-              :include-tax="includeTax"
+              :include-tax="includesTax()"
               :currency="infra.currency"
               :labels="labels"
             />
@@ -539,6 +571,7 @@ import DefaultProductPrice from './ProductPrice.vue';
 import DefaultItemStock from './ItemStock.vue';
 import DefaultProductSurcharges from './defaults/DefaultProductSurcharges.vue';
 import PropellerImg from './PropellerImg.vue';
+import { linePromotion } from '../composables/shared/utils/cartPromotions';
 
 export interface CartItemProps {
   /** GraphQL client for the Propeller SDK. Resolved from PropellerProvider when omitted. */
@@ -588,7 +621,8 @@ export interface CartItemProps {
 
   /** Label overrides for UI strings
    *
-   * Available keys: remove, notes, notesPlaceholder, includedOptions, updating, deleting
+   * Available keys: remove, notes, notesPlaceholder, includedOptions, updating, deleting,
+   * promotion, promotionDiscountPerPiece (`{amount}`, `{quantity}`), originalPrice
    */
   labels?: Record<string, string>;
 
@@ -619,7 +653,7 @@ export interface CartItemProps {
   /** Additional CSS class for the root element */
   className?: string;
 
-  /** Include tax in price. Defaults to false. */
+  /** Show prices incl. VAT. Resolved from the provider when omitted; defaults to false. */
   includeTax?: boolean;
 
   /** Active company ID for PAC lookup. */
@@ -722,6 +756,10 @@ const resolved = computed(() => useResolvedProps(props, RESOLVE_SPEC));
 // to pass them, and cart lines silently formatted at the `nl-NL` default on a
 // shop reading in any other language.
 const infra = useInfraProps(props);
+/** The line's VAT mode as a boolean: false without a prop or provider. */
+function includesTax(): boolean {
+  return !!infra.includeTax;
+}
 
 const PriceImpl = computed(() => resolved.value.priceComponent ?? DefaultProductPrice);
 const StockImpl = computed(() => resolved.value.stockComponent ?? DefaultItemStock);
@@ -841,9 +879,21 @@ function getInventory(): ReturnType<CartItemState["getInventory"]> {
 }
 function getFormattedPrice(): ReturnType<CartItemState["getFormattedPrice"]> {
   const item = props.cartItem;
-  const price = props.includeTax ? item?.totalSumNet || 0 : item?.totalSum || 0;
+  const price = includesTax() ? item?.totalSumNet || 0 : item?.totalSum || 0;
   return _formatPrice(Number(price), { symbol: infra.currency ?? "€", locale: localeForLanguage(infra.language) });
 }
+/** The line's promotion with formatted amounts; null without one or for bundles. */
+const promotion = computed(() => {
+  if (props.cartItem.bundle) return null;
+  const found = linePromotion(props.cartItem, includesTax());
+  if (!found) return null;
+  const money = (value: number) => _formatPrice(value, { symbol: infra.currency ?? "€", locale: localeForLanguage(infra.language) });
+  const discountPerPiece = money(found.discountPerPiece);
+  const details = getLabel("promotionDiscountPerPiece", "{amount} discount per piece on {quantity} pcs")
+    .replace("{amount}", discountPerPiece)
+    .replace("{quantity}", String(found.quantity));
+  return { name: found.name, quantity: found.quantity, discountPerPiece, totalBefore: money(found.totalBefore), details };
+});
 function getChildItemPrice(
   child: CartBaseItem,
 ): ReturnType<CartItemState["getChildItemPrice"]> {
@@ -1029,7 +1079,7 @@ function getCrossupsellPrice(
   const product = (item?.productTo || item?.clusterTo) as Product | undefined;
   const price = product?.price;
   if (!price) return "";
-  const value = props.includeTax ? price.net : price.gross;
+  const value = includesTax() ? price.net : price.gross;
   if (value === undefined || value === null) return "";
   return _formatPrice(Number(value), { symbol: infra.currency ?? "€", locale: localeForLanguage(infra.language) });
 }

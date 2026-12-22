@@ -17,10 +17,7 @@ const props = withDefaults(
     user?: Contact | Customer | null;
     /**
      * Whether a session exists, independent of whether `user` has loaded yet.
-     * Deliberately absent from `withDefaults`: Vue coerces an unpassed boolean
-     * to `false`, and defaulting it would be indistinguishable from a host
-     * saying "definitely anonymous". Left undefined so `isContentHidden` keeps
-     * its previous behaviour for hosts that do not supply it.
+     * Unpassed, Vue casts it to `false`, which every reader treats like "no session".
      */
     isAuthenticated?: boolean;
     companyId?: number;

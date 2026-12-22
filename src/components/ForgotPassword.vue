@@ -10,7 +10,7 @@
     </template>
 
     <template v-if="!submitted">
-      <form class="propeller-forgot-password__form space-y-4" @submit="async (e) => handleSubmit(e)">
+      <form method="post" class="propeller-forgot-password__form space-y-4" @submit="async (e) => handleSubmit(e)">
         <div class="propeller-forgot-password__field space-y-2">
           <label for="forgot-password-email" class="propeller-forgot-password__label text-sm font-medium leading-none">{{
             emailLabel

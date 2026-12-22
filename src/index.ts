@@ -62,6 +62,8 @@ export {
   type LoginResult as UseAuthLoginResult,
   type RegisterContactInput as UseAuthRegisterContactInput,
   type RegisterCustomerInput as UseAuthRegisterCustomerInput,
+  type RegisterSubmitHandler,
+  type RegisterSubmitRequest,
   type UseAuthOptions,
   type UseAuthReturn,
 } from './composables/vue/useAuth';
@@ -152,6 +154,17 @@ export {
 } from './composables/shared/utils/priceRequestList';
 
 export { isPriceOnRequest } from './composables/shared/utils/priceOnRequest';
+export {
+  recordRecentlyViewed,
+  readRecentlyViewed,
+  recentlyViewedRef,
+  RECENTLY_VIEWED_STORAGE_KEY,
+  RECENTLY_VIEWED_MAX,
+  type RecentlyViewedKind,
+  type RecentlyViewedRef,
+  type RecentlyViewedOptions,
+  type ReadRecentlyViewedOptions,
+} from './composables/shared/utils/recentlyViewed';
 export {
   useMachines,
   buildRootMachinesQuery,
@@ -254,6 +267,8 @@ export { default as RequestPriceButton } from './components/RequestPriceButton.v
 export type { RequestPriceButtonProps } from './components/RequestPriceButton.vue';
 export { default as QuickOrder } from './components/QuickOrder.vue';
 export type { QuickOrderUploadLine, QuickOrderProps } from './components/QuickOrder.vue';
+export { default as OrderAttachments } from './components/OrderAttachments.vue';
+export type { OrderAttachmentsProps } from './components/OrderAttachments.vue';
 export { default as OrderShipments } from './components/OrderShipments.vue';
 export { default as OrderSummary } from './components/OrderSummary.vue';
 export { default as OrderTotals } from './components/OrderTotals.vue';
@@ -274,6 +289,8 @@ export { default as ProductSpecifications } from './components/ProductSpecificat
 export { default as ProductTabs } from './components/ProductTabs.vue';
 export { default as ProductVideos } from './components/ProductVideos.vue';
 export { default as PurchaseAuthorizationConfigurator } from './components/PurchaseAuthorizationConfigurator.vue';
+export { default as RecentlyViewed } from './components/RecentlyViewed.vue';
+export type { RecentlyViewedProps } from './components/RecentlyViewed.vue';
 export { default as PurchaseAuthorizationRequests } from './components/PurchaseAuthorizationRequests.vue';
 export { default as QuoteActions } from './components/QuoteActions.vue';
 export { default as RegisterForm } from './components/RegisterForm.vue';

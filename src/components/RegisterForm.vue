@@ -14,7 +14,7 @@
     </template>
 
     <template v-if="!submitted">
-      <form class="space-y-6" @submit="async (e) => handleSubmit(e)">
+      <form method="post" class="space-y-6" @submit="async (e) => handleSubmit(e)">
         <div class="space-y-4">
           <h3 class="text-lg font-semibold border-b pb-2">
             {{ personalDetailsTitle }}
@@ -680,11 +680,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, toRef } from 'vue';
 import type { Cart, Contact, Customer, GraphQLClient } from '@propeller-commerce/propeller-sdk-v2';
 import { Gender } from '@propeller-commerce/propeller-sdk-v2';
 import { useAuth } from '../composables/vue/useAuth';
-import type { RegisterContactInput, RegisterCustomerInput } from '../composables/vue/useAuth';
+import type { RegisterContactInput, RegisterCustomerInput, RegisterSubmitHandler } from '../composables/vue/useAuth';
 import { useInfraProps } from '../composables/vue/useInfraProps';
 
 
@@ -767,6 +767,13 @@ import { useInfraProps } from '../composables/vue/useInfraProps';
   */
  labels?: Record<string, string>;
 
+ /**
+  * Registers through the app instead of from the browser (e.g. a server route). Resolves to the
+  * signed-in user, or `null` when the account is not signed in; throws on failure.
+  * `afterRegistration` then gets that user and no tokens.
+  */
+ onRegisterSubmit?: RegisterSubmitHandler;
+
  /** Callback before the registration process starts */
  beforeRegistration?: () => void;
 
@@ -836,6 +843,8 @@ const infra = useInfraProps(props);
 const { loading, error, registerContact, registerCustomer } = useAuth({
   graphqlClient: infra.graphqlClient as GraphQLClient,
   language: props.preferredLanguage || 'NL',
+  // A ref, read at submit time: the prop may be bound after mount.
+  onRegisterSubmit: toRef(props, 'onRegisterSubmit'),
 });
 
 

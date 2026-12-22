@@ -29,11 +29,12 @@
                 async (e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    searchForm = {
+                    const next = {
                       ...searchForm,
                       term: (e.target as HTMLInputElement).value,
                     };
-                    fetchOrders(1);
+                    applySearch(next);
+                    props.onSearchApply?.(next);
                   }
                 }
               "
@@ -321,7 +322,7 @@
             class="propeller-order-list__search-btn inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-[var(--radius-control)] shadow-sm text-primary-foreground bg-primary hover:bg-primary/80 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary"
             @click="
               async (event) => {
-                fetchOrders(1);
+                applySearch(searchForm);
                 props.onSearchApply?.(searchForm);
               }
             "
@@ -693,7 +694,7 @@ const {
   totalPages,
   totalItems,
   itemsPerPage,
-  fetchOrders,
+  applySearch,
   goToPage,
   resetSearch,
 } = useOrders({
@@ -787,7 +788,7 @@ function getColumnLabel(
   }
   // Translatable: consult labels with key 'col<Capitalized>'.
   const capitalized = col.charAt(0).toUpperCase() + col.slice(1);
-  return _getLabel(props.labels, `col${capitalized}`, capitalized);
+  return _getLabel(props.labels, `col${capitalized}`, col === "sortInput" ? "Sort by" : capitalized);
 }
 function getLabel(
   key: string,

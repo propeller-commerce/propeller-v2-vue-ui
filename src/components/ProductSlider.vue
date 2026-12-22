@@ -107,6 +107,7 @@
                   :cluster="item as Cluster"
                   :configuration="configuration"
                   :includeTax="includeTax"
+                  :isAuthenticated="infra.isAuthenticated"
                   :language="language"
                   :columns="3"
                   :enableAddFavorite="enableAddFavorite"
@@ -135,6 +136,7 @@
                   :cartId="cartId"
                   :configuration="configuration"
                   :includeTax="includeTax"
+                  :isAuthenticated="infra.isAuthenticated"
                   :columns="3"
                   :allowAddToCart="showAddToCart()"
                   :createCart="createCart"
@@ -262,6 +264,9 @@ export interface ProductSliderProps {
 
   /** Authenticated user for cart operations */
   user?: Contact | Customer | null;
+
+  /** True when a session exists, even before `user` has loaded. Resolved from the provider when omitted. */
+  isAuthenticated?: boolean;
 
   /**
    * Show the add-to-cart control on each card. Defaults to true; a semi-closed
@@ -513,6 +518,7 @@ const {
   user: userRef,
   companyId: companyRef,
   configuration: infra.configuration as any,
+  taxZone: computed(() => props.taxZone),
 });
 
 onMounted(() => {
@@ -553,11 +559,16 @@ watch(
   },
 );
 
-watch(isLoading, async (loading) => {
-  if (!loading) {
-    await nextTick();
-    if (sliderRef.value) sliderOnScroll(sliderRef.value);
-  }
+// Enable the arrows once the track renders: after a fetch, and for pre-loaded
+// `products` (RecentlyViewed), where `isLoading` never changes, on mount and
+// whenever their count changes.
+async function updateScrollState(): Promise<void> {
+  await nextTick();
+  if (sliderRef.value) sliderOnScroll(sliderRef.value);
+}
+onMounted(updateScrollState);
+watch([isLoading, () => items().length], ([loading]) => {
+  if (!loading) updateScrollState();
 });
 
 function items(): (Product | Cluster)[] {

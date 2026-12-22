@@ -13,7 +13,7 @@
       </div>
     </template>
 
-    <form class="propeller-login-form__form space-y-4" @submit="async (e) => handleSubmit(e)">
+    <form method="post" class="propeller-login-form__form space-y-4" @submit="async (e) => handleSubmit(e)">
       <slot
         name="emailField"
         :email="email"

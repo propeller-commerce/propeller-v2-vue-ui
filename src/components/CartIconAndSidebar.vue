@@ -367,6 +367,7 @@ import { useInfraProps } from '../composables/vue/useInfraProps';
 import { getLabel as _getLabel, getLanguageString, isOverAuthorizationLimit, findPurchaserPac } from '@propeller-commerce/propeller-v2-core-ui';
 import { localeForLanguage } from '@propeller-commerce/propeller-v2-core-ui';
 import { formatPrice as _formatPrice } from '@propeller-commerce/propeller-v2-core-ui';
+import { inclVatCart } from '../composables/shared/utils/inclVatCart';
 import DefaultCartBonusItemsImpl from "./CartBonusItems.vue";
 import DefaultCartItem from "./CartItem.vue";
 import PropellerImg from './PropellerImg.vue';
@@ -649,7 +650,7 @@ function showCheckoutButton(): ReturnType<
   return !isOverAuthorizationLimit(
     infra.user as any,
     infra.companyId as any,
-    props.cart as any,
+    inclVatCart(props.cart) as any,
   );
 }
 function showRequestAuthorizationButton(): ReturnType<
@@ -658,7 +659,7 @@ function showRequestAuthorizationButton(): ReturnType<
   return isOverAuthorizationLimit(
     infra.user as any,
     infra.companyId as any,
-    props.cart as any,
+    inclVatCart(props.cart) as any,
   );
 }
 async function handleRequestAuthorizationClick(): ReturnType<
