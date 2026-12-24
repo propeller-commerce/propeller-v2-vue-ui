@@ -5,7 +5,7 @@
  * Framework-agnostic: contains no framework-specific dependencies.
  */
 
-import { CartService } from '@propeller-commerce/propeller-sdk-v2';
+import { createServices } from '@propeller-commerce/propeller-v2-core-ui';
 import type {
   Cart,
   CartMainItem,
@@ -38,7 +38,7 @@ export async function mergeAnonymousCart(
     return null;
   }
 
-  const service = new CartService(cfg.graphqlClient);
+  const service = createServices(cfg.graphqlClient).cart;
   let result: Cart | null = null;
 
   // Serial iteration: each call returns the full cart, so parallel races.

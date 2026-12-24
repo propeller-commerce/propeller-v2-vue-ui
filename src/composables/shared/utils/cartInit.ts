@@ -8,7 +8,7 @@
  * Framework-agnostic async function.
  */
 
-import { CartAddressType, CartService, CartStatus, Gender } from '@propeller-commerce/propeller-sdk-v2';
+import { CartAddressType, CartStatus, Gender } from '@propeller-commerce/propeller-sdk-v2';
 import type {
   Cart,
   CartSearchInput,
@@ -20,7 +20,7 @@ import type {
   MediaImageProductSearchInput,
   TransformationsInput,
 } from '@propeller-commerce/propeller-sdk-v2';
-import { isContact, isCustomer, getAddresses, type AnyUser } from '@propeller-commerce/propeller-v2-core-ui';
+import { createServices, isContact, isCustomer, getAddresses, type AnyUser } from '@propeller-commerce/propeller-v2-core-ui';
 
 /** The API's code for "the cart this id names does not exist". */
 const CART_NOT_FOUND = 'CART_NOT_FOUND_ERROR';
@@ -68,7 +68,7 @@ export async function initCart(config: CartInitConfig): Promise<Cart> {
     onCartCreated,
   } = config;
 
-  const cartService = new CartService(graphqlClient);
+  const cartService = createServices(graphqlClient).cart;
 
   // ── Step 1: Look for an existing open cart ────────────────────────────────
   if (user) {

@@ -6,10 +6,11 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { ref } from 'vue';
 import { useCheckout } from '../useCheckout';
 
-const { calls, cartTotal, legacy } = vi.hoisted(() => ({
+const { calls, cartTotal, legacy, unfinished } = vi.hoisted(() => ({
   calls: [] as string[],
   cartTotal: { value: 0, gross: undefined as number | undefined },
   legacy: { on: false },
+  unfinished: { on: false },
 }));
 
 vi.mock('@propeller-commerce/propeller-v2-core-ui', async (importOriginal) => {
@@ -26,10 +27,19 @@ vi.mock('@propeller-commerce/propeller-v2-core-ui', async (importOriginal) => {
       cart: {
         getCart: async () => {
           calls.push('getCart');
-          return { cartId: 'c1', total: { totalNet: cartTotal.value, totalGross: cartTotal.gross ?? cartTotal.value } };
+          return {
+            cartId: 'c1',
+            orderStatus: unfinished.on ? 'UNFINISHED' : 'NEW',
+            items: [{ itemId: 'i1', quantity: 3 }],
+            total: { totalNet: cartTotal.value, totalGross: cartTotal.gross ?? cartTotal.value },
+          };
         },
         updateCart: async () => {
           calls.push('updateCart');
+          return {};
+        },
+        updateCartItem: async ({ itemId, input }: { itemId: string; input: { quantity: number } }) => {
+          calls.push(`updateCartItem ${itemId} x${input.quantity}`);
           return {};
         },
         processCart: async () => {
@@ -54,6 +64,7 @@ afterEach(() => {
   calls.length = 0;
   cartTotal.gross = undefined;
   legacy.on = false;
+  unfinished.on = false;
 });
 
 describe('placeOrder and the purchase-authorization limit', () => {
@@ -76,11 +87,10 @@ describe('placeOrder and the purchase-authorization limit', () => {
     expect(await checkout(purchaser).placeOrder('c1', { orderStatus: 'NEW' })).toMatchObject({ ok: true });
   });
 
-  it('does not check (or fetch) for someone without a limit, or for a quote request', async () => {
+  it('does not check for someone without a limit, or for a quote request', async () => {
     cartTotal.value = 9999;
     await checkout({ contactId: 6, company: { companyId: 11 } }).placeOrder('c1', { orderStatus: 'NEW' });
     await checkout(purchaser).placeOrder('c1', { isQuoteMode: true });
-    expect(calls).not.toContain('getCart');
     expect(calls.filter((c) => c === 'processCart')).toHaveLength(2);
   });
 
@@ -99,5 +109,18 @@ describe('placeOrder and the purchase-authorization limit', () => {
     cartTotal.gross = 450;
     expect(await checkout(purchaser).placeOrder('c1', { orderStatus: 'NEW' })).toMatchObject({ ok: false });
     expect(calls).not.toContain('processCart');
+  });
+});
+
+describe('placeOrder with an order still waiting for its payment', () => {
+  it('saves a line, quantity unchanged, first: the API then places a new order', async () => {
+    unfinished.on = true;
+    await checkout(null).placeOrder('c1', { orderStatus: 'UNFINISHED', finalizeOrder: false });
+    expect(calls).toEqual(['getCart', 'updateCartItem i1 x3', 'processCart']);
+  });
+
+  it('leaves the lines of any other cart alone', async () => {
+    await checkout(null).placeOrder('c1', { orderStatus: 'UNFINISHED', finalizeOrder: false });
+    expect(calls).toEqual(['getCart', 'processCart']);
   });
 });

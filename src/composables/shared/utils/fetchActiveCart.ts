@@ -7,7 +7,7 @@
  * may still be stale at the moment of invocation.
  */
 
-import { CartService, CartStatus } from '@propeller-commerce/propeller-sdk-v2';
+import { CartStatus } from '@propeller-commerce/propeller-sdk-v2';
 import type {
   Cart,
   CartSearchInput,
@@ -17,6 +17,7 @@ import type {
   MediaImageProductSearchInput,
   TransformationsInput,
 } from '@propeller-commerce/propeller-sdk-v2';
+import { createServices } from '@propeller-commerce/propeller-v2-core-ui';
 
 export interface FetchActiveCartConfig {
   graphqlClient: GraphQLClient;
@@ -30,7 +31,7 @@ export interface FetchActiveCartConfig {
 export async function fetchActiveCart(
   cfg: FetchActiveCartConfig,
 ): Promise<Cart | null> {
-  const cartService = new CartService(cfg.graphqlClient);
+  const cartService = createServices(cfg.graphqlClient).cart;
   try {
     const searchInput: CartSearchInput = {
       offset: 100,
